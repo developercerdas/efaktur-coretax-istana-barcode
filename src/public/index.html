@@ -146,9 +146,9 @@
                     </div>
                   </div>
                   <div class="form-group flex-1">
-                    <label for="nextRenewalDate">📅 Jatuh Tempo Sewa Cloud Berikutnya</label>
+                    <label for="nextRenewalDate">📅 Jadwal Jatuh Tempo Cloud Berikutnya (Untuk Pembeli)</label>
                     <input type="date" id="nextRenewalDate">
-                    <small class="helper-text" id="nextRenewalHint">Otomatis dari akhir masa aktif sewa cloud (+1 hari) sebagai pengingat tagihan mendatang.</small>
+                    <small class="helper-text" id="nextRenewalHint">Ditampilkan pada faktur sebagai pengingat resmi untuk pembeli (misal PT. Sukun) agar siap perpanjangan sewa cloud bulan/tahun depan.</small>
                   </div>
                 </div>
               </div>
@@ -1237,8 +1237,52 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="btnCancelModal">Tutup</button>
+          <button type="button" class="btn btn-success" id="btnOpenCustomerReminderFromPrint">
+            <span>💬</span> Kirim / Salin Pengingat WA & Email Pembeli
+          </button>
           <button type="button" class="btn btn-primary" onclick="window.print();">
             <span>🖨️</span> Cetak Sekarang (Print / PDF)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL KIRIM PENGINGAT TAGIHAN & SEWA CLOUD UNTUK PEMBELI (PT. SUKUN, DLL) -->
+    <div class="modal-backdrop" id="customerReminderModal">
+      <div class="modal-content" style="max-width: 680px;">
+        <div class="modal-header">
+          <h3>💬 Kirim Pengingat Tagihan & Jatuh Tempo Cloud ke Pembeli</h3>
+          <button type="button" class="close-btn" id="btnCloseReminderModal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="alert-info-box mb-3" id="reminderTargetInfo">
+            Siap dikirimkan ke pembeli / PIC terkait.
+          </div>
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label for="remWaNumber">No. WhatsApp / Telepon Tujuan</label>
+              <input type="text" id="remWaNumber" class="input-mono" placeholder="Contoh: 0812xxxx atau 62812xxxx">
+            </div>
+            <div class="form-group flex-1">
+              <label for="remEmailTarget">Email Tujuan (PIC / Finance)</label>
+              <input type="email" id="remEmailTarget" placeholder="Contoh: hrd@sukun.co.id">
+            </div>
+          </div>
+          <div class="form-group mt-2">
+            <label for="remMessageBody">Isi Pesan Pengingat (Dapat Diedit Sebelum Dikirim):</label>
+            <textarea id="remMessageBody" rows="12" style="width: 100%; font-family: inherit; font-size: 13px; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1; line-height: 1.5;"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer" style="flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-secondary" id="btnCancelReminderModal">Tutup</button>
+          <button type="button" class="btn btn-outline" id="btnCopyReminderText">
+            <span>📋</span> Salin Teks Pengingat
+          </button>
+          <button type="button" class="btn btn-primary" id="btnSendEmailReminder">
+            <span>✉️</span> Buka Email
+          </button>
+          <button type="button" class="btn btn-success" id="btnSendWaReminder">
+            <span>💬</span> Kirim via WhatsApp
           </button>
         </div>
       </div>

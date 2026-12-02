@@ -1808,6 +1808,54 @@ function setupEventListeners() {
     });
   });
 
+  // Modal Pengingat Pembeli (WhatsApp & Email untuk PT. Sukun, dll)
+  const btnFromPrint = document.getElementById('btnOpenCustomerReminderFromPrint');
+  if (btnFromPrint) {
+    btnFromPrint.addEventListener('click', () => openCustomerReminderModal(null));
+  }
+  const btnCloseRem = document.getElementById('btnCloseReminderModal');
+  const btnCancelRem = document.getElementById('btnCancelReminderModal');
+  if (btnCloseRem) btnCloseRem.addEventListener('click', closeCustomerReminderModal);
+  if (btnCancelRem) btnCancelRem.addEventListener('click', closeCustomerReminderModal);
+
+  const btnCopyRem = document.getElementById('btnCopyReminderText');
+  if (btnCopyRem) {
+    btnCopyRem.addEventListener('click', async () => {
+      const msg = document.getElementById('remMessageBody')?.value || '';
+      try {
+        await navigator.clipboard.writeText(msg);
+        alert('✅ Pesan pengingat berhasil disalin! Silakan tempel (Ctrl+V) ke WhatsApp atau Email PT Pembeli.');
+      } catch (e) {
+        document.getElementById('remMessageBody')?.select();
+        document.execCommand('copy');
+        alert('✅ Pesan pengingat berhasil disalin!');
+      }
+    });
+  }
+
+  const btnSendWa = document.getElementById('btnSendWaReminder');
+  if (btnSendWa) {
+    btnSendWa.addEventListener('click', () => {
+      const msg = document.getElementById('remMessageBody')?.value || '';
+      let rawPhone = (document.getElementById('remWaNumber')?.value || '').replace(/\D/g, '');
+      if (rawPhone.startsWith('0')) rawPhone = '62' + rawPhone.slice(1);
+      const encoded = encodeURIComponent(msg);
+      const url = rawPhone ? `https://wa.me/${rawPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+      window.open(url, '_blank');
+    });
+  }
+
+  const btnSendEmail = document.getElementById('btnSendEmailReminder');
+  if (btnSendEmail) {
+    btnSendEmail.addEventListener('click', () => {
+      const msg = document.getElementById('remMessageBody')?.value || '';
+      const email = document.getElementById('remEmailTarget')?.value?.trim() || '';
+      const subject = encodeURIComponent(currentReminderSubject || 'Pengingat Tagihan & Perpanjangan Layanan Cloud Server');
+      const body = encodeURIComponent(msg);
+      window.location.href = `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+    });
+  }
+
   // Master Lawan Transaksi Listeners
   document.getElementById('btnOpenAddCustomerModal').addEventListener('click', () => openCustomerModal());
   document.getElementById('btnCloseCustomerModal').addEventListener('click', () => closeCustomerModal());
@@ -2723,26 +2771,30 @@ function openPrintModal() {
     );
   }
 
-  // Kotak Pengingat Jatuh Tempo & Sewa Cloud (ala IDCloudHost)
+  // Kotak Pengingat Jatuh Tempo & Sewa Cloud untuk Pembeli (ala IDCloudHost)
   const reminderBox = document.getElementById('printDueReminderBox');
   const reminderText = document.getElementById('printDueReminderText');
   if (reminderBox && reminderText) {
     const cloudItem = findCloudSubscriptionItem(currentTaxCalculation.items);
+    const custLabel = customerName || 'Pelanggan / Rekanan';
     const msgs = [];
     if (paymentStatus !== 'LUNAS' && dueDateVal) {
-      msgs.push(`Mohon selesaikan pembayaran tagihan ini sebelum tanggal jatuh tempo <strong>${formatTanggalIndo(dueDateVal)}</strong>.`);
+      msgs.push(`Kepada Yth. <strong>${custLabel}</strong>, mohon lakukan pembayaran tagihan ini sebesar <strong>${formatRupiah(summary.totalDitransfer)}</strong> sebelum jatuh tempo pada <strong>${formatTanggalIndo(dueDateVal)}</strong>.`);
     }
     if (renewalDateVal) {
       const endPeriodLabel = cloudItem?.periodEnd ? formatTanggalIndo(cloudItem.periodEnd) : '';
+      const cycleText = cloudItem?.periodCycle ? ` (${cloudItem.periodCycle})` : '';
+      const cloudAmountText = cloudItem ? formatRupiah(cloudItem.total || cloudItem.unitPrice) : '';
       msgs.push(
-        `<strong>Pengingat Sewa Cloud / Layanan Berkala:</strong> ` +
-        (endPeriodLabel ? `Masa aktif periode berjalan berakhir pada <strong>${endPeriodLabel}</strong>. ` : '') +
-        `Jatuh tempo perpanjangan periode berikutnya pada <strong>${formatTanggalIndo(renewalDateVal)}</strong>.`
+        `<strong>Pemberitahuan Jadwal Perpanjangan Sewa Cloud${cycleText} untuk ${custLabel}:</strong> ` +
+        (endPeriodLabel ? `Masa aktif layanan berjalan hingga <strong>${endPeriodLabel}</strong>. ` : '') +
+        `Jatuh tempo perpanjangan periode berikutnya adalah <strong>${formatTanggalIndo(renewalDateVal)}</strong>` +
+        (cloudAmountText ? ` (Estimasi tagihan rutin: <strong>${cloudAmountText}</strong> + PPN, belum dipotong PPh 23).` : '.')
       );
     }
     if (msgs.length > 0) {
       reminderBox.style.display = 'flex';
-      reminderText.innerHTML = msgs.join('<br>');
+      reminderText.innerHTML = `<div style="font-weight:700; margin-bottom:4px; color:#92400e;">PEMBERITAHUAN & PENGINGAT PEMBAYARAN / SEWA CLOUD</div>` + msgs.join('<br>');
     } else {
       reminderBox.style.display = 'none';
     }
@@ -2948,6 +3000,7 @@ async function loadInvoiceHistory() {
             📥 XML
           </button>
           ${!dueInfo.isPaid ? `<button class="btn btn-sm btn-primary" title="Tandai Sudah Dibayar / Lunas" onclick="markInvoiceAsPaid('${encodedNo}')">✅ Lunas</button>` : ''}
+          <button class="btn btn-sm btn-success" title="Kirim / Salin Pengingat WA & Email untuk Pembeli" onclick="openHistoryReminder('${encodedNo}')">💬 Reminder</button>
           ${dueInfo.cloudItem ? `<button class="btn btn-sm btn-outline" title="Buat Tagihan Perpanjangan Sewa Cloud Periode Berikutnya" onclick="createRenewalInvoice('${encodedNo}')">🔁 Perpanjang</button>` : ''}
         </div>
       </td>
@@ -3046,6 +3099,7 @@ function renderDueReminderDashboard(list) {
       </div>
       <div class="due-card-actions">
         <button type="button" class="btn btn-sm btn-secondary" onclick="viewHistoryInvoice('${encodedNo}')">🖨️ Cetak</button>
+        <button type="button" class="btn btn-sm btn-success" onclick="openHistoryReminder('${encodedNo}')">💬 Kirim Pengingat</button>
         ${!info.isPaid ? `<button type="button" class="btn btn-sm btn-primary" onclick="markInvoiceAsPaid('${encodedNo}')">✅ Tandai Lunas</button>` : ''}
         ${info.cloudItem ? `<button type="button" class="btn btn-sm btn-outline" onclick="createRenewalInvoice('${encodedNo}')">🔁 Buat Tagihan Berikutnya</button>` : ''}
       </div>
@@ -3053,6 +3107,124 @@ function renderDueReminderDashboard(list) {
     grid.appendChild(card);
   });
 }
+
+let currentReminderSubject = '';
+
+function buildCustomerReminderFromInvoice(inv) {
+  const sProfile = sellerProfileData || DEFAULT_STATIC_SELLER;
+  const custName = inv.customer?.name || 'Pelanggan / Rekanan';
+  const picName = inv.customer?.pic ? `Up. ${inv.customer.pic}${inv.customer?.jabatan ? ` (${inv.customer.jabatan})` : ''}` : '';
+  const summary = inv.taxCalculation?.summary || {};
+  const items = inv.taxCalculation?.items || inv.items || [];
+  const cloudItem = findCloudSubscriptionItem(items);
+  const dueDate = inv.dueDate || '';
+  const nextRenewal = inv.nextRenewalDate || computeNextRenewalFromItems(items);
+  const payStatus = (inv.paymentStatus || 'TEMPO').toUpperCase();
+
+  const lines = [
+    `Kepada Yth.`,
+    `*${custName}*`,
+    ...(picName ? [picName] : []),
+    ``,
+    `Dengan hormat,`,
+    `Berikut kami sampaikan informasi & pengingat tagihan layanan dari *${sProfile.name || 'CV. ISTANA BARCODE COMPUTER'}*:`,
+    ``,
+    `📄 *No. Invoice:* ${inv.invoiceNo}`,
+    `📅 *Tanggal Invoice:* ${formatTanggalIndo(inv.invoiceDate) || inv.invoiceDate}`,
+    `📌 *Status Pembayaran:* ${payStatus}`,
+    ...(dueDate && payStatus !== 'LUNAS' ? [`⏰ *Jatuh Tempo Pembayaran:* ${formatTanggalIndo(dueDate)}`] : []),
+    `💰 *Total Tagihan Ditransfer:* ${formatRupiah(summary.totalDitransfer || 0)}`,
+    ``
+  ];
+
+  if (cloudItem) {
+    lines.push(`☁️ *Detail Layanan Cloud / Berkala:*`);
+    lines.push(`• Layanan: ${cloudItem.name}`);
+    if (cloudItem.periodeText) lines.push(`• Masa Aktif Berjalan: ${cloudItem.periodeText}`);
+    if (cloudItem.periodEnd) lines.push(`• Berakhir Pada: ${formatTanggalIndo(cloudItem.periodEnd)}`);
+    if (nextRenewal) {
+      lines.push(`• *Jatuh Tempo Perpanjangan Berikutnya:* ${formatTanggalIndo(nextRenewal)}`);
+      lines.push(`• Estimasi Biaya Perpanjangan Rutin: ${formatRupiah(cloudItem.total || cloudItem.unitPrice)} (sebelum PPN / PPh 23)`);
+    }
+    lines.push(``);
+  } else if (nextRenewal) {
+    lines.push(`📅 *Pengingat Tagihan Berikutnya:* ${formatTanggalIndo(nextRenewal)}`);
+    lines.push(``);
+  }
+
+  lines.push(`💳 *Rekening Pembayaran:*`);
+  lines.push(`${sProfile.bankName || 'Bank BCA'} ${sProfile.bankAccount || '0310588628'} a.n. ${sProfile.bankAccountName || 'Djohan Hutagalung'}`);
+  lines.push(``);
+  lines.push(`Mohon konfirmasi setelah melakukan pembayaran agar layanan dapat terus berjalan lancar tanpa gangguan.`);
+  lines.push(`Terima kasih atas kepercayaan dan kerja samanya.`);
+  lines.push(``);
+  lines.push(`Hormat kami,`);
+  lines.push(`*${sProfile.name || 'CV. ISTANA BARCODE COMPUTER'}*`);
+
+  return {
+    subject: `Pengingat Tagihan & Jadwal Sewa Cloud (${inv.invoiceNo}) - ${custName}`,
+    phone: inv.customer?.phone || '',
+    email: inv.customer?.email || '',
+    custName,
+    picName,
+    message: lines.join('\n')
+  };
+}
+
+function openCustomerReminderModal(inv = null) {
+  let sourceInv = inv;
+  if (!sourceInv) {
+    const items = currentTaxCalculation?.items || getItemsFromTable();
+    sourceInv = {
+      invoiceNo: document.getElementById('invoiceNo')?.value || '-',
+      invoiceDate: document.getElementById('invoiceDate')?.value || '',
+      dueDate: document.getElementById('dueDate')?.value || '',
+      paymentStatus: document.getElementById('paymentStatus')?.value || 'TEMPO',
+      nextRenewalDate: document.getElementById('nextRenewalDate')?.value || computeNextRenewalFromItems(items),
+      customer: {
+        name: document.getElementById('customerName')?.value || '',
+        pic: document.getElementById('customerPic')?.value || '',
+        jabatan: document.getElementById('customerJabatan')?.value || '',
+        phone: document.getElementById('customerPhone')?.value || '',
+        email: document.getElementById('customerEmail')?.value || ''
+      },
+      items,
+      taxCalculation: currentTaxCalculation || { items, summary: {} }
+    };
+  }
+
+  const built = buildCustomerReminderFromInvoice(sourceInv);
+  currentReminderSubject = built.subject;
+
+  const infoEl = document.getElementById('reminderTargetInfo');
+  if (infoEl) {
+    infoEl.innerHTML = `<span>🎯 <strong>Tujuan Pengingat:</strong> ${built.custName}${built.picName ? ` — ${built.picName}` : ''}</span>`;
+  }
+  const phoneInput = document.getElementById('remWaNumber');
+  if (phoneInput) phoneInput.value = built.phone === '-' ? '' : built.phone;
+  const emailInput = document.getElementById('remEmailTarget');
+  if (emailInput) emailInput.value = built.email === '-' ? '' : built.email;
+  const msgInput = document.getElementById('remMessageBody');
+  if (msgInput) msgInput.value = built.message;
+
+  const modal = document.getElementById('customerReminderModal');
+  if (modal) modal.classList.add('show');
+}
+
+function closeCustomerReminderModal() {
+  const modal = document.getElementById('customerReminderModal');
+  if (modal) modal.classList.remove('show');
+}
+
+window.openHistoryReminder = function(invoiceNoEncoded) {
+  const invoiceNo = decodeURIComponent(invoiceNoEncoded);
+  const inv = (invoiceHistoryList || []).find(i => i.invoiceNo === invoiceNo);
+  if (!inv) {
+    alert('Data nota tidak ditemukan.');
+    return;
+  }
+  openCustomerReminderModal(inv);
+};
 
 // ==========================================
 // MASTER LAWAN TRANSAKSI (CUSTOMER) CRUD
