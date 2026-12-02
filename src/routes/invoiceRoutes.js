@@ -73,7 +73,7 @@ router.post('/calculate', (req, res) => {
 });
 
 router.post('/save', (req, res) => {
-  const { invoiceNo, invoiceDate, customer, items, options } = req.body;
+  const { invoiceNo, invoiceDate, dueDate, paymentStatus, nextRenewalDate, customer, items, options } = req.body;
   const isNonPajak = Boolean(options?.isNonPajak);
 
   const validation = validateCustomerData(customer, isNonPajak);
@@ -86,6 +86,9 @@ router.post('/save', (req, res) => {
   const invoiceRecord = {
     invoiceNo: invoiceNo || `INV-IBC-${Date.now().toString().slice(-6)}`,
     invoiceDate: invoiceDate || new Date().toISOString().split('T')[0],
+    dueDate: dueDate || '',
+    paymentStatus: paymentStatus || 'TEMPO',
+    nextRenewalDate: nextRenewalDate || '',
     isNonPajak,
     customer: validation.sanitized,
     options: options || {},
@@ -97,6 +100,18 @@ router.post('/save', (req, res) => {
 
   invoiceStore.saveInvoice(invoiceRecord);
   res.json({ success: true, message: 'Nota berhasil disimpan', data: invoiceRecord });
+});
+
+router.post('/payment-status', (req, res) => {
+  const { invoiceNo, paymentStatus } = req.body;
+  if (!invoiceNo || !paymentStatus) {
+    return res.status(400).json({ success: false, message: 'Nomor nota dan status pembayaran wajib diisi!' });
+  }
+  const updated = invoiceStore.updateInvoicePaymentStatus(invoiceNo, paymentStatus);
+  if (!updated) {
+    return res.status(404).json({ success: false, message: 'Nota tidak ditemukan' });
+  }
+  res.json({ success: true, message: `Status pembayaran ${invoiceNo} diperbarui menjadi ${paymentStatus}`, data: updated });
 });
 
 router.get('/list', (req, res) => {

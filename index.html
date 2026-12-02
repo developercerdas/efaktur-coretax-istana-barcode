@@ -41,7 +41,7 @@
         <span class="tab-icon">📦</span> Master Barang & Jasa
       </button>
       <button class="tab-btn" data-tab="invoice-list">
-        <span class="tab-icon">📋</span> Riwayat Nota & XML
+        <span class="tab-icon">📋</span> Riwayat & Pengingat Tempo <span id="navDueBadge" class="nav-due-badge" style="display:none;">0</span>
       </button>
       <button class="tab-btn" data-tab="seller-settings">
         <span class="tab-icon">⚙️</span> Profil & Rekening Toko
@@ -50,6 +50,19 @@
         <span class="tab-icon">📖</span> Panduan Coretax
       </button>
     </nav>
+
+    <!-- Banner Pengingat Jatuh Tempo Sewa Cloud & Tagihan Akan Datang (ala IDCloudHost) -->
+    <div id="cloudDueReminderBanner" class="due-reminder-banner" style="display: none;">
+      <div class="due-banner-left">
+        <span class="due-banner-icon">⏰</span>
+        <div id="cloudDueReminderSummary"></div>
+      </div>
+      <div class="due-banner-actions">
+        <button type="button" class="btn btn-sm btn-warning-solid" id="btnOpenDueReminders">
+          Lihat Pengingat & Perpanjang →
+        </button>
+      </div>
+    </div>
 
     <!-- TAB 1: FORM NOTA PENJUALAN -->
     <section id="tab-create-nota" class="tab-content active">
@@ -111,10 +124,32 @@
                 <div class="form-group flex-1">
                   <label for="paymentStatus">Status Pembayaran</label>
                   <select id="paymentStatus">
-                    <option value="LUNAS">LUNAS (Transfer/Cash)</option>
+                    <option value="UNPAID">UNPAID (Belum Dibayar)</option>
                     <option value="TEMPO" selected>TEMPO (Termin PT)</option>
                     <option value="DP">Uang Muka (DP)</option>
+                    <option value="LUNAS">LUNAS (Transfer/Cash)</option>
                   </select>
+                </div>
+              </div>
+
+              <!-- Pengaturan Jatuh Tempo & Pengingat Sewa Cloud Akan Datang (ala IDCloudHost) -->
+              <div class="due-date-card mt-2 mb-3">
+                <div class="form-row" style="margin-bottom: 0;">
+                  <div class="form-group flex-1">
+                    <label for="dueDate">⏰ Jatuh Tempo Pembayaran (Due Date)</label>
+                    <input type="date" id="dueDate">
+                    <div class="due-preset-row mt-1">
+                      <button type="button" class="btn-due-preset" data-days="7">+7 Hari</button>
+                      <button type="button" class="btn-due-preset" data-days="14">+14 Hari</button>
+                      <button type="button" class="btn-due-preset" data-days="30">+30 Hari</button>
+                      <button type="button" class="btn-due-preset" data-mode="period-end" id="btnDueMatchPeriodEnd">Akhir Masa Aktif</button>
+                    </div>
+                  </div>
+                  <div class="form-group flex-1">
+                    <label for="nextRenewalDate">📅 Jatuh Tempo Sewa Cloud Berikutnya</label>
+                    <input type="date" id="nextRenewalDate">
+                    <small class="helper-text" id="nextRenewalHint">Otomatis dari akhir masa aktif sewa cloud (+1 hari) sebagai pengingat tagihan mendatang.</small>
+                  </div>
                 </div>
               </div>
 
@@ -477,13 +512,34 @@
       </div>
     </section>
 
-    <!-- TAB 2: RIWAYAT NOTA & EXPORT XML -->
+    <!-- TAB 2: RIWAYAT NOTA, PENGINGAT JATUH TEMPO & EXPORT XML -->
     <section id="tab-invoice-list" class="tab-content">
+      <!-- Dashboard Pengingat Jatuh Tempo Sewa Cloud & Tagihan (ala IDCloudHost) -->
+      <div class="card mb-4" id="dueReminderDashboardCard">
+        <div class="card-header flex-between" style="flex-wrap: wrap; gap: 10px;">
+          <div>
+            <h2>⏰ Pengingat Jatuh Tempo & Perpanjangan Sewa Cloud</h2>
+            <p class="card-subtitle">Pantau tagihan jatuh tempo (Unpaid/Tempo) dan jadwal perpanjangan sewa cloud bulanan/tahunan yang akan datang</p>
+          </div>
+          <div class="due-filter-group" id="dueFilterGroup">
+            <button type="button" class="btn-due-filter active" data-filter="ALL">Semua</button>
+            <button type="button" class="btn-due-filter" data-filter="ACTION_NEEDED">Perlu Tindakan / Mendekati</button>
+            <button type="button" class="btn-due-filter" data-filter="CLOUD">Sewa Cloud / Berkala</button>
+            <button type="button" class="btn-due-filter" data-filter="PAID">Lunas</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="dueReminderGrid" class="due-reminder-grid">
+            <!-- Kartu pengingat di-render via JavaScript -->
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header flex-between">
           <div>
             <h2>Daftar Riwayat Nota Penjualan & e-Faktur Coretax</h2>
-            <p class="card-subtitle">Semua nota tersimpan dan siap diekspor ke file XML Coretax DJP</p>
+            <p class="card-subtitle">Semua nota tersimpan, status jatuh tempo, dan siap diekspor ke file XML Coretax DJP</p>
           </div>
           <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshList">
             <span>🔄</span> Refresh Data
@@ -495,8 +551,9 @@
               <thead>
                 <tr>
                   <th>No. Nota</th>
-                  <th>Tanggal</th>
+                  <th>Tanggal & Status</th>
                   <th>Nama PT Pembeli</th>
+                  <th>Jatuh Tempo & Pengingat Cloud</th>
                   <th>Subtotal (DPP)</th>
                   <th>PPN</th>
                   <th>PPh 23</th>
@@ -1034,6 +1091,8 @@
                 <div class="meta-card">
                   <div class="meta-row"><span class="m-label">No. Nota</span><span class="m-sep">:</span><strong id="printInvNo" class="input-mono m-val">-</strong></div>
                   <div class="meta-row"><span class="m-label">Tanggal</span><span class="m-sep">:</span><span id="printInvDate" class="m-val">-</span></div>
+                  <div class="meta-row" id="printInvDueRow"><span class="m-label">Jatuh Tempo</span><span class="m-sep">:</span><strong id="printInvDueDate" class="m-val text-danger">-</strong></div>
+                  <div class="meta-row" id="printInvRenewalRow" style="display:none;"><span class="m-label">Tagihan Berikutnya</span><span class="m-sep">:</span><span id="printInvRenewalDate" class="m-val">-</span></div>
                   <div class="meta-row"><span class="m-label">Status</span><span class="m-sep">:</span><span id="printInvStatus" class="status-pill m-val">-</span></div>
                 </div>
               </div>
@@ -1080,6 +1139,12 @@
                   <span id="printCustPhone" class="c-val">-</span>
                 </div>
               </div>
+            </div>
+
+            <!-- Pengingat Jatuh Tempo & Perpanjangan Cloud (ala IDCloudHost) -->
+            <div id="printDueReminderBox" class="print-due-reminder-box" style="display:none;">
+              <span class="print-due-icon">⏰</span>
+              <div id="printDueReminderText" class="print-due-text"></div>
             </div>
 
             <!-- Tabel Rincian Barang & Jasa Barcode -->

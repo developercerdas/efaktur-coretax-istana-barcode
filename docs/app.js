@@ -457,6 +457,97 @@ function getPeriodDisplayText(type, start, end) {
   return `Sampai ${formatTanggalIndo(end)}${cycleLabel}`;
 }
 
+function parseIsoDateLocal(dateStr) {
+  if (!dateStr) return null;
+  const parts = String(dateStr).split('-');
+  if (parts.length !== 3) return null;
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function formatDateToIso(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function addDaysToIsoDate(dateStr, days) {
+  const base = parseIsoDateLocal(dateStr) || new Date();
+  const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + Number(days || 0));
+  return formatDateToIso(next);
+}
+
+function getDaysDiffFromToday(targetDateStr) {
+  const target = parseIsoDateLocal(targetDateStr);
+  if (!target) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function findCloudSubscriptionItem(items) {
+  if (!Array.isArray(items)) return null;
+  return items.find(it => it.periodEnd || /cloud|server|hosting|domain|maintenance|sewa|kontrak/i.test(it.name || '')) || null;
+}
+
+function computeNextRenewalFromItems(items) {
+  const withEnd = (items || []).filter(it => it.periodEnd).sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+  if (withEnd.length === 0) return '';
+  return addDaysToIsoDate(withEnd[0].periodEnd, 1);
+}
+
+function evaluateInvoiceDueStatus(inv) {
+  const payStatus = (inv.paymentStatus || 'LUNAS').toUpperCase();
+  const isPaid = payStatus === 'LUNAS';
+  const items = inv.taxCalculation?.items || inv.items || [];
+  const cloudItem = findCloudSubscriptionItem(items);
+  const dueDate = inv.dueDate || (!isPaid && inv.invoiceDate ? addDaysToIsoDate(inv.invoiceDate, 7) : '');
+  const nextRenewalDate = inv.nextRenewalDate || (cloudItem?.periodEnd ? addDaysToIsoDate(cloudItem.periodEnd, 1) : '');
+
+  if (!isPaid && dueDate) {
+    const diff = getDaysDiffFromToday(dueDate);
+    let urgency = 'upcoming';
+    let badgeClass = 'badge-blue';
+    let badgeText = `Tempo H-${diff}`;
+    if (diff < 0) {
+      urgency = 'overdue';
+      badgeClass = 'badge-red';
+      badgeText = `Terlambat ${Math.abs(diff)} hr`;
+    } else if (diff === 0) {
+      urgency = 'overdue';
+      badgeClass = 'badge-red';
+      badgeText = 'Jatuh Tempo Hari Ini';
+    } else if (diff <= 7) {
+      urgency = 'soon';
+      badgeClass = 'badge-amber';
+      badgeText = `Segera (H-${diff})`;
+    }
+    return { isPaid, payStatus, cloudItem, dueDate, nextRenewalDate, targetDate: dueDate, targetType: 'PAYMENT', diffDays: diff, urgency, badgeClass, badgeText };
+  }
+
+  if (nextRenewalDate) {
+    const diff = getDaysDiffFromToday(nextRenewalDate);
+    let urgency = 'upcoming';
+    let badgeClass = 'badge-indigo';
+    let badgeText = `Perpanjang H-${diff}`;
+    if (diff < 0) {
+      urgency = 'soon';
+      badgeClass = 'badge-amber';
+      badgeText = `Lewat Perpanjangan (${Math.abs(diff)} hr)`;
+    } else if (diff === 0) {
+      urgency = 'soon';
+      badgeClass = 'badge-amber';
+      badgeText = 'Perpanjang Cloud Hari Ini';
+    } else if (diff <= 14) {
+      urgency = 'soon';
+      badgeClass = 'badge-amber';
+      badgeText = `Cloud Habis H-${diff}`;
+    }
+    return { isPaid, payStatus, cloudItem, dueDate, nextRenewalDate, targetDate: nextRenewalDate, targetType: 'RENEWAL', diffDays: diff, urgency, badgeClass, badgeText };
+  }
+
+  return { isPaid, payStatus, cloudItem, dueDate, nextRenewalDate, targetDate: dueDate || inv.invoiceDate, targetType: 'NONE', diffDays: null, urgency: 'paid', badgeClass: 'badge-green', badgeText: 'Lunas' };
+}
+
 function calculateClientSide(items, options) {
   const isNonPajak = Boolean(options.isNonPajak ?? false);
   const ppnRate = isNonPajak ? 0 : Number(options.ppnRate ?? 12);
@@ -914,11 +1005,101 @@ const DEFAULT_STATIC_INVOICES = [
     "status": "ACTIVE",
     "id": "INV-1793077375535",
     "createdAt": "2026-10-27T05:02:55.535Z"
+  },
+  {
+    "invoiceNo": "INV/IBC/202611/4102",
+    "invoiceDate": "2026-11-15",
+    "dueDate": "2026-12-15",
+    "paymentStatus": "UNPAID",
+    "nextRenewalDate": "2026-12-15",
+    "customer": {
+      "name": "PT. SUKUN WARTONO INDONESIA",
+      "pic": "Chaulanna R. Wartono, SE., MA.",
+      "jabatan": "Manager HRD",
+      "tipeWp": "BADAN",
+      "npwpOrNik": "0937832202506000",
+      "nitku": "0937832202506000000000",
+      "address": "Jl. Raya PR Sukun, 01, Gondosari Gebog, Kab. Kudus, Jawa Tengah 59354",
+      "phone": "0291-432xxx",
+      "email": "hrd@sukun.co.id"
+    },
+    "options": {
+      "ppnRate": 12,
+      "kodeTransaksi": "04",
+      "useDppNilaiLain": true,
+      "customDppNilaiLain": null,
+      "hasPph23": true,
+      "pph23Rate": 2
+    },
+    "items": [
+      {
+        "sku": "SRV-CLOUD-01",
+        "name": "Sewa Cloud Server & Setup Domain (Dibayar per bulan)",
+        "kategori": "Jasa",
+        "periodCycle": "Bulanan",
+        "periodStart": "2026-11-15",
+        "periodEnd": "2026-12-14",
+        "periodeText": "15 November 2026 s/d 14 Desember 2026 (Bulanan)",
+        "qty": 1,
+        "unitPrice": 4000000,
+        "discount": 0
+      }
+    ],
+    "taxCalculation": {
+      "kodeTransaksi": "04",
+      "ppnRate": 12,
+      "isPpnIncluded": false,
+      "useDppNilaiLain": true,
+      "hasPph23": true,
+      "pph23Rate": 2,
+      "items": [
+        {
+          "urutan": 1,
+          "sku": "SRV-CLOUD-01",
+          "name": "Sewa Cloud Server & Setup Domain (Dibayar per bulan)",
+          "kategori": "Jasa",
+          "periodCycle": "Bulanan",
+          "periodStart": "2026-11-15",
+          "periodEnd": "2026-12-14",
+          "periodeText": "15 November 2026 s/d 14 Desember 2026 (Bulanan)",
+          "qty": 1,
+          "unitPrice": 4000000,
+          "discount": 0,
+          "gross": 4000000,
+          "netGross": 4000000,
+          "total": 4000000
+        }
+      ],
+      "summary": {
+        "totalBruto": 4000000,
+        "totalDiskon": 0,
+        "subtotalDpp": 4000000,
+        "dppNilaiLain": 3666667,
+        "totalDpp": 3666667,
+        "totalPpn": 440000,
+        "totalTagihan": 4440000,
+        "pph23Rate": 2,
+        "pph23Amount": 80000,
+        "totalDitransfer": 4360000,
+        "terbilang": "Empat Juta Tiga Ratus Enam Puluh Ribu Rupiah"
+      }
+    },
+    "seller": {
+      "npwp16": "0328912340510000",
+      "nitku": "0328912340510000000000",
+      "name": "CV. ISTANA BARCODE COMPUTER",
+      "address": "Ruko Istana Barcode, Jl. Otomasi Kasir No. 88, Indonesia",
+      "email": "tax@istanabarcode.com",
+      "phone": "0812-3456-7890"
+    },
+    "status": "ACTIVE",
+    "id": "INV-CLOUD-DEMO-01",
+    "createdAt": "2026-11-15T03:00:00.000Z"
   }
 ];
 
 let invoiceHistoryList = [];
-
+let activeDueFilter = 'ALL';
 
 window.viewHistoryInvoice = function(invoiceNoEncoded) {
   const invoiceNo = decodeURIComponent(invoiceNoEncoded);
@@ -932,6 +1113,11 @@ window.viewHistoryInvoice = function(invoiceNoEncoded) {
   currentTransactionMode = (inv.isNonPajak || inv.options?.isNonPajak || inv.taxCalculation?.isNonPajak) ? 'NON_PAJAK' : 'PAJAK';
   document.getElementById('invoiceNo').value = inv.invoiceNo;
   document.getElementById('invoiceDate').value = inv.invoiceDate;
+  if (document.getElementById('dueDate')) document.getElementById('dueDate').value = inv.dueDate || '';
+  if (document.getElementById('nextRenewalDate')) document.getElementById('nextRenewalDate').value = inv.nextRenewalDate || '';
+  if (document.getElementById('paymentStatus') && inv.paymentStatus) {
+    document.getElementById('paymentStatus').value = inv.paymentStatus;
+  }
   document.getElementById('customerName').value = inv.customer?.name || '';
   if (document.getElementById('customerPic')) document.getElementById('customerPic').value = inv.customer?.pic || '';
   if (document.getElementById('customerJabatan')) document.getElementById('customerJabatan').value = inv.customer?.jabatan || '';
@@ -941,6 +1127,97 @@ window.viewHistoryInvoice = function(invoiceNoEncoded) {
   if (document.getElementById('invoiceNotes')) document.getElementById('invoiceNotes').value = inv.seller?.defaultNotes || '';
 
   openPrintModal();
+};
+
+window.markInvoiceAsPaid = async function(invoiceNoEncoded) {
+  const invoiceNo = decodeURIComponent(invoiceNoEncoded);
+  if (!confirm(`Tandai tagihan ${invoiceNo} sebagai LUNAS?`)) return;
+
+  try {
+    await fetch('/api/invoices/payment-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ invoiceNo, paymentStatus: 'LUNAS' })
+    });
+  } catch (err) {
+    console.log('Status update API offline, updating localStorage');
+  }
+
+  try {
+    const raw = localStorage.getItem('IBC_INVOICE_HISTORY');
+    let localList = raw ? JSON.parse(raw) : [...invoiceHistoryList];
+    localList = localList.map(i => i.invoiceNo === invoiceNo ? { ...i, paymentStatus: 'LUNAS', paidAt: new Date().toISOString() } : i);
+    localStorage.setItem('IBC_INVOICE_HISTORY', JSON.stringify(localList));
+  } catch (e) {}
+
+  invoiceHistoryList = invoiceHistoryList.map(i => i.invoiceNo === invoiceNo ? { ...i, paymentStatus: 'LUNAS', paidAt: new Date().toISOString() } : i);
+  await loadInvoiceHistory();
+};
+
+window.createRenewalInvoice = function(invoiceNoEncoded) {
+  const invoiceNo = decodeURIComponent(invoiceNoEncoded);
+  const inv = (invoiceHistoryList || []).find(i => i.invoiceNo === invoiceNo);
+  if (!inv) {
+    alert('Data nota tidak ditemukan.');
+    return;
+  }
+
+  const todayIso = formatDateToIso(new Date());
+  document.getElementById('invoiceNo').value = generateNewInvoiceNo();
+  document.getElementById('invoiceDate').value = todayIso;
+  if (document.getElementById('paymentStatus')) document.getElementById('paymentStatus').value = 'UNPAID';
+
+  const dueEl = document.getElementById('dueDate');
+  if (dueEl) {
+    dueEl.value = addDaysToIsoDate(todayIso, 7);
+    delete dueEl.dataset.userEdited;
+  }
+  const renEl = document.getElementById('nextRenewalDate');
+  if (renEl) delete renEl.dataset.userEdited;
+
+  const isNonPajak = Boolean(inv.isNonPajak || inv.options?.isNonPajak || inv.taxCalculation?.isNonPajak);
+  setTransactionMode(isNonPajak ? 'NON_PAJAK' : 'PAJAK');
+
+  document.getElementById('tipeWp').value = inv.customer?.tipeWp || 'BADAN';
+  document.getElementById('customerName').value = inv.customer?.name || '';
+  if (document.getElementById('customerPic')) document.getElementById('customerPic').value = inv.customer?.pic || '';
+  if (document.getElementById('customerJabatan')) document.getElementById('customerJabatan').value = inv.customer?.jabatan || '';
+  if (document.getElementById('customerPhone')) document.getElementById('customerPhone').value = inv.customer?.phone || '';
+  if (document.getElementById('customerEmail')) document.getElementById('customerEmail').value = inv.customer?.email || '';
+  document.getElementById('npwpOrNik').value = inv.customer?.npwpOrNik || '';
+  document.getElementById('nitku').value = inv.customer?.nitku || '';
+  document.getElementById('customerAddress').value = inv.customer?.address || '';
+
+  const tbody = document.getElementById('itemsTableBody');
+  tbody.innerHTML = '';
+  const sourceItems = (inv.taxCalculation?.items || inv.items || []);
+  const recurringItems = sourceItems.filter(it => it.periodEnd || /cloud|server|hosting|domain|maintenance|sewa|kontrak/i.test(it.name || ''));
+  const itemsToClone = recurringItems.length > 0 ? recurringItems : sourceItems;
+
+  itemsToClone.forEach(it => {
+    const cycle = it.periodCycle || it.periodType || (/tahun/i.test(it.name || '') ? 'Tahunan' : 'Bulanan');
+    const nextStart = it.periodEnd ? addDaysToIsoDate(it.periodEnd, 1) : todayIso;
+    const nextDates = computePeriodDates(cycle === 'Kustom' ? 'Bulanan' : cycle, nextStart);
+    addItemRow({
+      sku: it.sku,
+      name: it.name,
+      kategori: it.kategori || 'Jasa',
+      unitPrice: it.unitPrice || 0,
+      defaultCycle: cycle === 'Kustom' ? 'Bulanan' : cycle,
+      periodStart: nextDates.start,
+      periodEnd: nextDates.end
+    });
+  });
+
+  savedInvoiceData = null;
+  document.getElementById('btnDownloadXml').disabled = true;
+
+  // Pindah ke Tab 1 Buat Nota
+  const tabBtn = document.querySelector('.tab-btn[data-tab="create-nota"]');
+  if (tabBtn) tabBtn.click();
+
+  triggerRecalculate();
+  alert(`🔁 Draft tagihan perpanjangan dari ${inv.invoiceNo} telah disiapkan!\nPeriode masa aktif sudah dimajukan ke periode berikutnya.\nSilakan cek tanggal jatuh tempo lalu klik "Simpan Nota & Faktur".`);
 };
 
 window.downloadInvoiceXml = function(invoiceNoEncoded) {
@@ -1057,8 +1334,19 @@ function setupTabs() {
 }
 
 function initFormDefaults() {
+  const todayIso = formatDateToIso(new Date());
   document.getElementById('invoiceNo').value = generateNewInvoiceNo();
-  document.getElementById('invoiceDate').value = new Date().toISOString().split('T')[0];
+  document.getElementById('invoiceDate').value = todayIso;
+  const dueEl = document.getElementById('dueDate');
+  if (dueEl) {
+    dueEl.value = addDaysToIsoDate(todayIso, 7);
+    delete dueEl.dataset.userEdited;
+  }
+  const renEl = document.getElementById('nextRenewalDate');
+  if (renEl) {
+    renEl.value = '';
+    delete renEl.dataset.userEdited;
+  }
   document.getElementById('npwpOrNik').value = '0937832202506000';
   document.getElementById('nitku').value = '0937832202506000000000';
   document.getElementById('customerName').value = 'PT. SUKUN WARTONO INDONESIA';
@@ -1464,6 +1752,61 @@ function setupEventListeners() {
   document.getElementById('btnCloseModal').addEventListener('click', closePrintModal);
   document.getElementById('btnCancelModal').addEventListener('click', closePrintModal);
   document.getElementById('btnRefreshList').addEventListener('click', loadInvoiceHistory);
+
+  // Jatuh Tempo & Pengingat Sewa Cloud Listeners
+  const invoiceDateEl = document.getElementById('invoiceDate');
+  const dueDateEl = document.getElementById('dueDate');
+  const nextRenewalEl = document.getElementById('nextRenewalDate');
+
+  if (invoiceDateEl && dueDateEl) {
+    invoiceDateEl.addEventListener('change', () => {
+      if (!dueDateEl.dataset.userEdited && invoiceDateEl.value) {
+        dueDateEl.value = addDaysToIsoDate(invoiceDateEl.value, 7);
+      }
+    });
+  }
+  if (dueDateEl) {
+    dueDateEl.addEventListener('input', () => { dueDateEl.dataset.userEdited = '1'; });
+  }
+  if (nextRenewalEl) {
+    nextRenewalEl.addEventListener('input', () => { nextRenewalEl.dataset.userEdited = '1'; });
+  }
+
+  document.querySelectorAll('.btn-due-preset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!dueDateEl) return;
+      if (btn.dataset.mode === 'period-end') {
+        const items = getItemsFromTable();
+        const withEnd = items.filter(it => it.periodEnd).sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+        if (withEnd.length === 0) {
+          alert('Belum ada item yang memiliki Tanggal Akhir Masa Aktif. Set masa aktif layanan terlebih dahulu.');
+          return;
+        }
+        dueDateEl.value = withEnd[0].periodEnd;
+      } else {
+        const base = invoiceDateEl?.value || formatDateToIso(new Date());
+        dueDateEl.value = addDaysToIsoDate(base, Number(btn.dataset.days || 7));
+      }
+      dueDateEl.dataset.userEdited = '1';
+    });
+  });
+
+  const btnOpenDueReminders = document.getElementById('btnOpenDueReminders');
+  if (btnOpenDueReminders) {
+    btnOpenDueReminders.addEventListener('click', () => {
+      const tabBtn = document.querySelector('.tab-btn[data-tab="invoice-list"]');
+      if (tabBtn) tabBtn.click();
+    });
+  }
+
+  document.querySelectorAll('.btn-due-filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.btn-due-filter').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeDueFilter = btn.dataset.filter || 'ALL';
+      renderDueReminderDashboard(invoiceHistoryList);
+    });
+  });
 
   // Master Lawan Transaksi Listeners
   document.getElementById('btnOpenAddCustomerModal').addEventListener('click', () => openCustomerModal());
@@ -2053,12 +2396,32 @@ function renderTaxSummary(calc) {
 
   document.getElementById('summaryTotalDitransfer').textContent = formatRupiah(summary.totalDitransfer);
   document.getElementById('terbilangDisplay').textContent = summary.terbilang;
+  syncCloudRenewalHintFromItems(calc.items);
+}
+
+function syncCloudRenewalHintFromItems(items) {
+  const renEl = document.getElementById('nextRenewalDate');
+  const hintEl = document.getElementById('nextRenewalHint');
+  const autoNext = computeNextRenewalFromItems(items);
+  if (renEl && !renEl.dataset.userEdited) {
+    renEl.value = autoNext;
+  }
+  if (hintEl) {
+    if (autoNext) {
+      hintEl.innerHTML = `✨ Pengingat otomatis: tagihan sewa berikutnya jatuh tempo <strong>${formatTanggalIndo(autoNext)}</strong>.`;
+    } else {
+      hintEl.textContent = 'Otomatis dari akhir masa aktif sewa cloud (+1 hari) sebagai pengingat tagihan mendatang.';
+    }
+  }
 }
 
 // Simpan Nota
 async function saveCurrentInvoice() {
   const invoiceNo = document.getElementById('invoiceNo').value.trim();
   const invoiceDate = document.getElementById('invoiceDate').value;
+  const dueDate = document.getElementById('dueDate') ? document.getElementById('dueDate').value : '';
+  const paymentStatus = document.getElementById('paymentStatus') ? document.getElementById('paymentStatus').value : 'TEMPO';
+  const nextRenewalInput = document.getElementById('nextRenewalDate') ? document.getElementById('nextRenewalDate').value : '';
   const customerName = document.getElementById('customerName').value.trim();
   const customerPic = document.getElementById('customerPic') ? document.getElementById('customerPic').value.trim() : '';
   const customerJabatan = document.getElementById('customerJabatan') ? document.getElementById('customerJabatan').value.trim() : '';
@@ -2096,9 +2459,13 @@ async function saveCurrentInvoice() {
   }
 
   const isNonPajak = (currentTransactionMode === 'NON_PAJAK');
+  const nextRenewalDate = nextRenewalInput || computeNextRenewalFromItems(items);
     const payload = {
       invoiceNo,
       invoiceDate,
+      dueDate,
+      paymentStatus,
+      nextRenewalDate,
       isNonPajak,
       customer: {
         name: customerName,
@@ -2134,6 +2501,7 @@ async function saveCurrentInvoice() {
     if (data.success) {
       savedInvoiceData = data.data;
       document.getElementById('btnDownloadXml').disabled = false;
+      loadInvoiceHistory();
       alert(`✅ Nota ${invoiceNo} berhasil disimpan!\nRingkasan Pembayaran & Nilai Coretax tervalidasi.\nFile XML Coretax sekarang dapat diunduh.`);
     } else {
       alert(`Gagal menyimpan: ${(data.errors || []).join(', ')}`);
@@ -2155,6 +2523,7 @@ async function saveCurrentInvoice() {
     hist.unshift(savedInvoiceData);
     localStorage.setItem('IBC_INVOICE_HISTORY', JSON.stringify(hist));
     document.getElementById('btnDownloadXml').disabled = false;
+    loadInvoiceHistory();
     alert(`✅ Nota ${invoiceNo} berhasil disimpan (Static Local Storage)!
 Ringkasan Pembayaran & Nilai Coretax tervalidasi.
 File XML Coretax sekarang dapat diunduh.`);
@@ -2317,9 +2686,67 @@ function openPrintModal() {
   }
 
   // Meta Nota
+  const dueDateVal = document.getElementById('dueDate')?.value || savedInvoiceData?.dueDate || '';
+  const renewalDateVal = document.getElementById('nextRenewalDate')?.value || savedInvoiceData?.nextRenewalDate || computeNextRenewalFromItems(currentTaxCalculation.items);
   document.getElementById('printInvNo').textContent = invoiceNo || '-';
-  document.getElementById('printInvDate').textContent = invoiceDate || '-';
-  document.getElementById('printInvStatus').textContent = paymentStatus || 'LUNAS';
+  document.getElementById('printInvDate').textContent = formatTanggalIndo(invoiceDate) || invoiceDate || '-';
+
+  const printDueRow = document.getElementById('printInvDueRow');
+  const printDueEl = document.getElementById('printInvDueDate');
+  if (printDueRow && printDueEl) {
+    if (dueDateVal) {
+      printDueRow.style.display = 'flex';
+      printDueEl.textContent = formatTanggalIndo(dueDateVal) || dueDateVal;
+      printDueEl.className = paymentStatus === 'LUNAS' ? 'm-val text-muted' : 'm-val text-danger';
+    } else {
+      printDueRow.style.display = 'none';
+    }
+  }
+
+  const printRenRow = document.getElementById('printInvRenewalRow');
+  const printRenEl = document.getElementById('printInvRenewalDate');
+  if (printRenRow && printRenEl) {
+    if (renewalDateVal) {
+      printRenRow.style.display = 'flex';
+      printRenEl.textContent = formatTanggalIndo(renewalDateVal) || renewalDateVal;
+    } else {
+      printRenRow.style.display = 'none';
+    }
+  }
+
+  const printStatusEl = document.getElementById('printInvStatus');
+  if (printStatusEl) {
+    printStatusEl.textContent = paymentStatus || 'LUNAS';
+    printStatusEl.className = 'status-pill m-val ' + (
+      paymentStatus === 'LUNAS' ? 'status-paid' :
+      paymentStatus === 'UNPAID' ? 'status-unpaid' : 'status-tempo'
+    );
+  }
+
+  // Kotak Pengingat Jatuh Tempo & Sewa Cloud (ala IDCloudHost)
+  const reminderBox = document.getElementById('printDueReminderBox');
+  const reminderText = document.getElementById('printDueReminderText');
+  if (reminderBox && reminderText) {
+    const cloudItem = findCloudSubscriptionItem(currentTaxCalculation.items);
+    const msgs = [];
+    if (paymentStatus !== 'LUNAS' && dueDateVal) {
+      msgs.push(`Mohon selesaikan pembayaran tagihan ini sebelum tanggal jatuh tempo <strong>${formatTanggalIndo(dueDateVal)}</strong>.`);
+    }
+    if (renewalDateVal) {
+      const endPeriodLabel = cloudItem?.periodEnd ? formatTanggalIndo(cloudItem.periodEnd) : '';
+      msgs.push(
+        `<strong>Pengingat Sewa Cloud / Layanan Berkala:</strong> ` +
+        (endPeriodLabel ? `Masa aktif periode berjalan berakhir pada <strong>${endPeriodLabel}</strong>. ` : '') +
+        `Jatuh tempo perpanjangan periode berikutnya pada <strong>${formatTanggalIndo(renewalDateVal)}</strong>.`
+      );
+    }
+    if (msgs.length > 0) {
+      reminderBox.style.display = 'flex';
+      reminderText.innerHTML = msgs.join('<br>');
+    } else {
+      reminderBox.style.display = 'none';
+    }
+  }
 
   // Customer Card
   document.getElementById('printCustName').textContent = customerName || '-';
@@ -2481,35 +2908,149 @@ async function loadInvoiceHistory() {
   }
 
   invoiceHistoryList = list;
+  renderTopDueReminderBanner(list);
+  renderDueReminderDashboard(list);
+
   const tbody = document.getElementById('invoiceListBody');
   tbody.innerHTML = '';
 
   if (!list || list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 24px; color: #64748b;">Belum ada riwayat nota yang tersimpan.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="text-center" style="padding: 24px; color: #64748b;">Belum ada riwayat nota yang tersimpan.</td></tr>';
     return;
   }
 
   list.forEach(inv => {
     const summary = inv.taxCalculation?.summary || {};
+    const dueInfo = evaluateInvoiceDueStatus(inv);
+    const encodedNo = encodeURIComponent(inv.invoiceNo);
+    const dueColHtml = `
+      <span class="badge-mini ${dueInfo.badgeClass}">${dueInfo.badgeText}</span>
+      ${dueInfo.dueDate ? `<br><small style="color:#475569;">Tempo Bayar: <strong>${formatTanggalIndo(dueInfo.dueDate)}</strong></small>` : ''}
+      ${dueInfo.nextRenewalDate ? `<br><small style="color:#1d4ed8;">☁️ Cloud Berikutnya: <strong>${formatTanggalIndo(dueInfo.nextRenewalDate)}</strong></small>` : ''}
+    `;
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td><strong class="input-mono">${inv.invoiceNo}</strong><br>${(inv.isNonPajak || inv.options?.isNonPajak || inv.taxCalculation?.isNonPajak) ? '<span class="badge-mini badge-green">Nota Biasa</span>' : '<span class="badge-mini badge-blue">Coretax</span>'}</td>
-      <td>${inv.invoiceDate}</td>
+      <td>${formatTanggalIndo(inv.invoiceDate) || inv.invoiceDate}<br><span class="badge-mini ${dueInfo.isPaid ? 'badge-green' : 'badge-amber'}">${dueInfo.payStatus}</span></td>
       <td><strong>${inv.customer?.name || '-'}</strong>${inv.customer?.pic ? `<br><small style="color: #2563eb;">👤 Up: ${inv.customer.pic}</small>` : ''}</td>
+      <td>${dueColHtml}</td>
       <td class="text-right">${formatRupiah(summary.subtotalDpp)}</td>
       <td class="text-right text-success">${formatRupiah(summary.totalPpn)}</td>
       <td class="text-right text-danger">${summary.pph23Amount ? '(' + formatRupiah(summary.pph23Amount) + ')' : '-'}</td>
       <td class="text-right"><strong>${formatRupiah(summary.totalDitransfer)}</strong></td>
-              <td>
-          <button class="btn btn-sm btn-secondary" title="Buka & Cetak Nota" onclick="viewHistoryInvoice('${encodeURIComponent(inv.invoiceNo)}')">
+      <td>
+        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+          <button class="btn btn-sm btn-secondary" title="Buka & Cetak Nota" onclick="viewHistoryInvoice('${encodedNo}')">
             🖨️ Cetak
           </button>
-          <button class="btn btn-sm btn-success" title="Download XML Coretax" onclick="downloadInvoiceXml('${encodeURIComponent(inv.invoiceNo)}')">
+          <button class="btn btn-sm btn-success" title="Download XML Coretax" onclick="downloadInvoiceXml('${encodedNo}')">
             📥 XML
           </button>
-        </td>
+          ${!dueInfo.isPaid ? `<button class="btn btn-sm btn-primary" title="Tandai Sudah Dibayar / Lunas" onclick="markInvoiceAsPaid('${encodedNo}')">✅ Lunas</button>` : ''}
+          ${dueInfo.cloudItem ? `<button class="btn btn-sm btn-outline" title="Buat Tagihan Perpanjangan Sewa Cloud Periode Berikutnya" onclick="createRenewalInvoice('${encodedNo}')">🔁 Perpanjang</button>` : ''}
+        </div>
+      </td>
     `;
     tbody.appendChild(tr);
+  });
+}
+
+function renderTopDueReminderBanner(list) {
+  const banner = document.getElementById('cloudDueReminderBanner');
+  const summaryEl = document.getElementById('cloudDueReminderSummary');
+  const navBadge = document.getElementById('navDueBadge');
+
+  const evaluated = (list || []).map(inv => ({ inv, info: evaluateInvoiceDueStatus(inv) }));
+  const urgentList = evaluated.filter(x => x.info.urgency === 'overdue' || x.info.urgency === 'soon');
+  const upcomingCloudList = evaluated.filter(x => x.info.cloudItem && x.info.nextRenewalDate && x.info.urgency !== 'paid');
+
+  if (navBadge) {
+    if (urgentList.length > 0) {
+      navBadge.textContent = String(urgentList.length);
+      navBadge.style.display = 'inline-block';
+    } else {
+      navBadge.style.display = 'none';
+    }
+  }
+
+  if (!banner || !summaryEl) return;
+
+  const displayList = urgentList.length > 0 ? urgentList : upcomingCloudList;
+  if (displayList.length === 0) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const hasOverdue = urgentList.some(x => x.info.urgency === 'overdue');
+  banner.className = hasOverdue ? 'due-reminder-banner banner-danger' : 'due-reminder-banner';
+  banner.style.display = 'flex';
+
+  const top = [...displayList].sort((a, b) => (a.info.diffDays ?? 999) - (b.info.diffDays ?? 999))[0];
+  const custName = top.inv.customer?.name || '-';
+  const targetLabel = top.info.targetType === 'PAYMENT' ? 'Jatuh tempo bayar' : 'Perpanjangan sewa cloud';
+
+  summaryEl.innerHTML = `
+    <strong>Pengingat Jatuh Tempo (${displayList.length} Tagihan / Sewa Cloud):</strong><br>
+    <span>Terdekat: <strong>${custName}</strong> (${top.inv.invoiceNo}) — ${targetLabel} <strong>${formatTanggalIndo(top.info.targetDate)}</strong> (<span class="badge-mini ${top.info.badgeClass}">${top.info.badgeText}</span>)</span>
+  `;
+}
+
+function renderDueReminderDashboard(list) {
+  const grid = document.getElementById('dueReminderGrid');
+  if (!grid) return;
+
+  const evaluated = (list || []).map(inv => ({ inv, info: evaluateInvoiceDueStatus(inv) }));
+  const filtered = evaluated.filter(({ info }) => {
+    if (activeDueFilter === 'ACTION_NEEDED') return info.urgency === 'overdue' || info.urgency === 'soon' || !info.isPaid;
+    if (activeDueFilter === 'CLOUD') return Boolean(info.cloudItem || info.nextRenewalDate);
+    if (activeDueFilter === 'PAID') return info.isPaid;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = '<div style="color:#64748b; font-size:13px; padding:12px;">Tidak ada tagihan atau pengingat pada filter ini.</div>';
+    return;
+  }
+
+  // Urutkan yang paling mendesak di depan
+  const rank = { overdue: 0, soon: 1, upcoming: 2, paid: 3 };
+  filtered.sort((a, b) => {
+    const rDiff = (rank[a.info.urgency] ?? 9) - (rank[b.info.urgency] ?? 9);
+    if (rDiff !== 0) return rDiff;
+    return (a.info.diffDays ?? 999) - (b.info.diffDays ?? 999);
+  });
+
+  grid.innerHTML = '';
+  filtered.forEach(({ inv, info }) => {
+    const total = inv.taxCalculation?.summary?.totalDitransfer || 0;
+    const encodedNo = encodeURIComponent(inv.invoiceNo);
+    const card = document.createElement('div');
+    card.className = `due-card urgency-${info.urgency}`;
+    card.innerHTML = `
+      <div>
+        <div class="due-card-top">
+          <div>
+            <strong class="input-mono" style="font-size:12px; color:#1e3a8a;">${inv.invoiceNo}</strong>
+            <div style="font-weight:700; font-size:13px; margin-top:2px;">${inv.customer?.name || '-'}</div>
+          </div>
+          <span class="badge-mini ${info.badgeClass}">${info.badgeText}</span>
+        </div>
+        <div class="due-card-meta mt-2">
+          <div>💰 Total: <strong>${formatRupiah(total)}</strong> (${info.payStatus})</div>
+          ${info.dueDate ? `<div>⏰ Jatuh Tempo Bayar: <strong>${formatTanggalIndo(info.dueDate)}</strong></div>` : ''}
+          ${info.cloudItem ? `<div>☁️ Layanan: <strong>${info.cloudItem.name}</strong></div>` : ''}
+          ${info.cloudItem?.periodeText ? `<div>🗓️ Periode Aktif: ${info.cloudItem.periodeText}</div>` : ''}
+          ${info.nextRenewalDate ? `<div style="color:#1d4ed8;">📅 Tagihan Cloud Berikutnya: <strong>${formatTanggalIndo(info.nextRenewalDate)}</strong></div>` : ''}
+        </div>
+      </div>
+      <div class="due-card-actions">
+        <button type="button" class="btn btn-sm btn-secondary" onclick="viewHistoryInvoice('${encodedNo}')">🖨️ Cetak</button>
+        ${!info.isPaid ? `<button type="button" class="btn btn-sm btn-primary" onclick="markInvoiceAsPaid('${encodedNo}')">✅ Tandai Lunas</button>` : ''}
+        ${info.cloudItem ? `<button type="button" class="btn btn-sm btn-outline" onclick="createRenewalInvoice('${encodedNo}')">🔁 Buat Tagihan Berikutnya</button>` : ''}
+      </div>
+    `;
+    grid.appendChild(card);
   });
 }
 

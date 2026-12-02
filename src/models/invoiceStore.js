@@ -61,9 +61,26 @@ function deleteInvoice(id) {
   return true;
 }
 
+function updateInvoicePaymentStatus(invoiceNoOrId, paymentStatus) {
+  ensureStorage();
+  const list = getAllInvoices();
+  const idx = list.findIndex(inv => inv.id === invoiceNoOrId || inv.invoiceNo === invoiceNoOrId);
+  if (idx < 0) return null;
+
+  list[idx] = {
+    ...list[idx],
+    paymentStatus,
+    paidAt: paymentStatus === 'LUNAS' ? new Date().toISOString() : null,
+    updatedAt: new Date().toISOString()
+  };
+  fs.writeFileSync(DATA_FILE, JSON.stringify(list, null, 2), 'utf-8');
+  return list[idx];
+}
+
 module.exports = {
   getAllInvoices,
   getInvoiceById,
   saveInvoice,
-  deleteInvoice
+  deleteInvoice,
+  updateInvoicePaymentStatus
 };
